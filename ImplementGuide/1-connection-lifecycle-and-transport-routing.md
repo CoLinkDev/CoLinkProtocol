@@ -9,6 +9,7 @@ This guide applies to the lifecycle after local device identity and trust are av
 The following protocol documents remain authoritative:
 
 - [Cloud WebSocket v1](../CoLinkServerRESTAPI/websocket/v1.md) defines cloud connection setup, liveness, presence events, relay, and broadcast behavior.
+- [Tunnels](../CoLinkServerRESTAPI/tunnel/README.md) define tunnel availability, allocation, the tunnel node protocol, and the rules for business protocols that use tunnels.
 - [P2P WebSocket](../CoLinkP2P/websocket/README.md) defines direct-peer handshake and connection behavior.
 - [LAN Membership](../CoLinkP2P/membership.md) defines discovery and SWIM membership state.
 - [Business Protocol](../CoLinkBusiness/README.md) and each feature document define the delivery, cancellation, retry, and disconnect semantics of a business operation.
@@ -182,9 +183,34 @@ The route manager does not invent transparent fallback or retry behavior that ch
 - Once an operation has been sent on a route, its completion, retry, cancellation, duplicate prevention, and fallback behavior are defined by its Business Protocol document.
 - In particular, the File Transfer v2 protocol requires cancellation rather than automatic LAN-to-relay fallback after a failed dedicated LAN data-connection attempt.
 - The File Transfer v3 protocol (effective Business Protocol Version ≥ v1.15.0) applies the same rule: a failed LAN HTTPS data-connection attempt (including TLS certificate pinning failure) requires cancellation (`file.v3.cancel`) rather than automatic fallback to relay within the same session.
+- The File Transfer v4 protocol (effective Business Protocol Version ≥ v1.19.0) lets the receiver select a data route again after a data-plane failure and resume the same session; see [File Transfer v4 Routes](#file-transfer-v4-routes). Its control messages are delivered with business-level receipts and may use any available route on each transmission.
 - A transport failure must be reported to the feature owner with the selected route and failure class so that the feature can apply its protocol-defined behavior.
 
 This prevents a client from delivering duplicate commands or silently changing the semantics of a file, terminal, camera, or other stateful operation.
+
+### Bulk Traffic and Tunnels
+
+The Cloud WebSocket is primarily the control plane; bulk traffic on it competes with control messages. Relay data modes defined by existing documents, such as [File Transfer v3](../CoLinkBusiness/file-transfer-v3.md) and [Camera v2](../CoLinkBusiness/camera-v2.md), remain valid. When a feature supports [tunnels](../CoLinkServerRESTAPI/tunnel/README.md), a tunnel is its remote path for bulk data when LAN is unavailable:
+
+- The feature's Business Protocol document defines when a tunnel is used and how failures are handled. The route manager does not substitute a tunnel for another transport on its own.
+- Control messages for the operation, including the one that delivers the tunnel ID, still travel over the selected `lan` or `cloud` route.
+- Tunnel failures are reported to the feature owner, which applies its protocol-defined resume or degradation behavior.
+- **Development servers.** Production servers return `wss` node URLs. A client that reaches the server over plain `http`, which only a development server does, may also accept a `ws` node URL; over `https` it accepts only `wss`. The ticket is then sent in clear text, like the access token; tunnel data stays protected end to end.
+
+### File Transfer v4 Routes
+
+[File Transfer v4](../CoLinkBusiness/file-transfer-v4.md#route-selection) leaves the choice among usable data routes to the receiver. Recommended policy, applied at every selection:
+
+1. Use `lan` if it is usable, unless the previous attempt of the session was a failed `lan` attempt.
+2. Otherwise use `tunnel` if it is usable.
+3. Otherwise use `lan` if it is usable.
+
+As a result:
+
+- After a LAN failure, the receiver tries a tunnel if one is usable, and returns to LAN at the next selection. A transient LAN failure therefore does not move the rest of the session to the tunnel.
+- When only one route is usable, the receiver retries it.
+- Retries on either route are backed off and bounded by the session's recovery budget.
+- A session that is transferring over a tunnel does not switch to LAN when LAN becomes available. LAN is considered again only after a route failure.
 
 ### Concurrent Route Changes
 

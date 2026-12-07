@@ -15,6 +15,29 @@ IMPORTANT RULES:
 
 ## Server Protocol
 
+### 2026-11-30
+
+- **HTTP API versioning (`CoLinkServerRESTAPI/README.md`)**
+  - Documents existing practice: the path prefix carries the major version, and only additive changes are made within one path version, and servers ignore unrecognized request fields. New optional request fields are additive only when ignoring them is equivalent to omitting them, and new error codes do not make previously successful requests fail. Defines a CoLink envelope; servers do not answer an unimplemented route with a `404` or `405` carrying an envelope. A `404` or `405` without an envelope means that the capability is unavailable through the server; a `404` with an envelope is a business error; `401`/`403` and other non-envelope responses never mean unsupported. Reverse proxies forward unknown `/api/` requests and pass `404`/`405` bodies through. An unsupported result is re-checked later.
+- **Tunnels (`CoLinkServerRESTAPI/tunnel/`, `CoLinkServerRESTAPI/error-codes.md`)**
+  - Adds tunnels: server-provided byte streams between two devices of the same account, forwarded by tunnel nodes, for bulk traffic outside the Cloud WebSocket. Tunnels carry no business concepts; business protocols opt in and handle coordination and failures through their control messages.
+  - New endpoints: `GET /api/v1/tunnels/availability`, `POST /api/v1/tunnels` (idempotent per `requestId`, comparing the calling device and `peerDeviceId`), `POST /api/v1/tunnels/{tunnelId}/tickets`, and `DELETE /api/v1/tunnels/{tunnelId}` to cancel a tunnel that has not paired.
+  - A tunnel has two sides, the requester and the peer. Which side is the TLS client, and how business sessions map to tunnels, are defined by the business protocol.
+  - Availability reports only whether tunnels are enabled and a node is available. A temporarily exhausted quota is reported by allocation (`7007`).
+  - Deadlines are reported as durations, `ticketExpiresInMs` and `exchangeExpiresInMs` (milliseconds remaining, rounded down), which clients evaluate with a monotonic clock and never compare with their wall clock.
+  - Defines the tunnel node protocol `/tunnel/v1`: ticket authentication, pairing, binary forwarding, termination, and close codes `4001`–`4009`.
+  - Single-use tickets are the only credential and never appear in control messages; the tunnel ID is not a credential.
+  - Business data in a tunnel MUST be encrypted and authenticated end to end, with authentication values delivered in business control messages and secrets scoped to one business session; the business protocol defines the security protocol. The tunnel node sees only ciphertext. Rules for business protocols require planning the tunnel delivery within the ticket exchange deadline and handling `7007`.
+  - Adds error codes `7001` and `7003`–`7009`.
+- **Device request signature (`CoLinkServerRESTAPI/device-signature.md`, `CoLinkServerRESTAPI/error-codes.md`)**
+  - Defines Ed25519 device request signatures: headers `CoLink-Device-Id`, `CoLink-Timestamp`, `CoLink-Nonce`, `CoLink-Key-Id`, and `CoLink-Signature`; a domain-separated signing input over the method, API path and query, account, device, timestamp, nonce, key fingerprint, and body hash; a 300-second timestamp window; and single-use nonces.
+  - Every tunnel endpoint requires a device signature and takes the calling device only from `CoLink-Device-Id`.
+  - Adds error codes `2020 invalid device signature`, `2021 device key out of sync`, and `2022 request timestamp out of range`. A `2022` error response carries `data.serverTimeMs`, an exception to the common error envelope, so that a client can correct its signing timestamps.
+- **Implementation guide (`ImplementGuide/1-connection-lifecycle-and-transport-routing.md`)**
+  - Describes tunnels as the remote path for bulk traffic in features that support them.
+  - Clients that reach a development server over plain `http` may accept a `ws` node URL; over `https` they accept only `wss`.
+- **Compatibility:** Additive. No Cloud WebSocket messages are added and no P2P, Business, or Cloud WebSocket protocol version changes. Clients detect an older server by `404` without an envelope from the availability endpoint.
+
 ### 2026-09-27
 
 - **Cloud Notes note-ID tombstones (`CoLinkServerRESTAPI/notes/`)**
@@ -129,6 +152,25 @@ IMPORTANT RULES:
   - **Failure and fallback:** Adds `business.v1.key-exchange-reject` with the `colink:key_exchange.signature_invalid.v1`, `colink:key_exchange.timestamp_expired.v1`, and `colink:key_exchange.generic.v1` reason codes. After either peer sends or receives a rejection, it MUST NOT negotiate a cipher suite or send encrypted Business messages. For peers below 1.1.0, this phase is skipped in favor of the long-term identity-key derivation path without forward secrecy.
 
 ## Business Protocol
+
+### v1.19.0 — 2026-11-30
+
+- **File Transfer v4 (`CoLinkBusiness/file-transfer-v4.md`)**
+  - **New protocol:** Introduces `file.v4.*` for files and directory trees. One session carries one or more top-level items. Messages: `offer / accept / reject / ready / route / route-failed / cancel / result / progress / receipt`.
+  - **Reliable control delivery:** Every control message except the receipt and progress carries a `messageId` and is confirmed by `file.v4.receipt` after processing, following the text-message receipt model. Duplicates are re-receipted, not reprocessed; retransmissions back off from 2 to 30 seconds and follow normal route selection on each send, so a session is not bound to the transport of its first message. One message is in flight per direction; `cancel` is exempt. An unknown session is answered with `unknownSession: true`.
+  - **Progress:** The receiver reports `file.v4.progress` with `receivedBytes`, the file content received so far with each byte of each file counted once, while transferring and at most once per second. Progress is not reliable (no `messageId`, receipt, or retransmission) and is exempt from the one-message-in-flight rule. The sender shows the highest value and never derives the outcome from it.
+  - **Data plane:** The sender serves HTTPS (TLS 1.3, HTTP/1.1) and the receiver pulls: `GET /transfer/v4/{sessionId}/manifest`, `.../files/{index}` with `Range` / `If-Range`, and `.../batch` (pax tar) for small files. Content is addressed by manifest index only. The newest data connection of a session replaces older ones.
+  - **Receiver-driven routes:** The receiver uses `lan` when the sender is LAN-available (membership and endpoint, without requiring an open P2P WebSocket), and otherwise a `tunnel` when tunnel availability reports `available: true`. After a route failure, the receiver selects a route again and the same session resumes with `Range`, within a bounded recovery budget (no-progress period and route attempt limit). Which usable route to try, and whether to retry a failed one, is left to implementations.
+  - **Tunnel route:** The receiver is the tunnel requester and TLS client; the sender is the peer and TLS server. The receiver delivers the tunnel with `file.v4.route`, whose `attempt` increases with every route; the sender processes only a route with a higher `attempt` than every route it has processed. The receiver evaluates the ticket exchange deadline from `exchangeExpiresInMs` with a monotonic clock, retransmits a route only until that deadline, and then supersedes it: it cancels the tunnel and sends a new route without waiting for the old receipt. Abandoned tunnels that have not paired are cancelled. An allocation that fails with `7007` is retried with backoff, does not count as a route attempt or toward the no-progress period, and is bounded per session (recommended: 5 minutes).
+  - **Checksums:** Per-file `checksum` in the manifest, with algorithm versioning unchanged from v3. The default is `none:none`, and senders should use `none` unless a specific purpose requires a checksum.
+  - **Receiver safety:** Strict manifest and path validation, size enforcement, staging on the destination volume, publication of top-level items by no-replace rename, and no link creation. The sender skips links and special files.
+  - **Result:** `file.v4.result` reports `success`, `partial`, or `failed` with per-entry failures. A session cancelled before publication publishes nothing; once publication has started, the session runs to its result. Once sent, the result is final for the receiver: a result that is not receipted or is answered with `unknownSession` ends the session with that outcome, without `file.v4.cancel`.
+  - **Security change:** `certFingerprint` and `transferToken` may travel over Cloud Relay; protection is at the account-level trust of the relay. `file.v3` required an AEAD-protected direct P2P connection for these values.
+  - **Compatibility:** Requires Business Protocol Version ≥ 1.19.0 on both peers. A sender uses `file.v4` only when a route is available. Otherwise it sends a single file with `file.v3` or `file.v2`, and cannot transfer several items or a directory. Devices below 1.19.0 ignore `file.v4.*`; receivers at 1.19.0 continue to support `file.v3` and `file.v2`.
+- **Remote filesystem directories (`CoLinkBusiness/filesystem.md`)**
+  - `fs.v1.download` accepts a directory, and `fs.v1.upload` adds an optional `kind` (`file` or `directory`), when the effective version is ≥ 1.19.0 and a `file.v4` route is available. Adds `colink:fs.transfer_unavailable.v1`. A directory upload is published at the authorized path without conflict renaming, and fails with `colink:transfer.destination_exists.v1` if the path exists. Pending upload authorizations are bound to the requesting device rather than to a transport connection, so they survive reconnections and route changes.
+  - **Compatibility:** Requesters check the peer version before requesting a directory. Single-file operations keep using `file.v3` when no `file.v4` route is available.
+- **Related documents:** The implementation guide records the v4 fallback rule.
 
 ### v1.18.0 — 2026-10-03
 

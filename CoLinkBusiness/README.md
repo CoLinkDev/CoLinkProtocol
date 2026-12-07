@@ -1,6 +1,6 @@
 # CoLink Business Protocol
 
-> **Current Protocol Version: 1.18.0**
+> **Current Protocol Version: 1.19.0**
 >
 > The business protocol uses semantic versioning, independent of the transport layer (P2P / Cloud Relay).
 > - **Major** bump: breaking changes — peers with different major versions cannot exchange business messages.
@@ -15,7 +15,8 @@
 |----------|-------------|
 | `text-message.md` | Text messaging and delivery receipts between devices |
 | `clipboard.md` | Clipboard synchronization |
-| `file-transfer-v3.md` | File transfer (current) |
+| `file-transfer-v4.md` | File and directory transfer (current) |
+| `file-transfer-v3.md` | Single-file transfer, used for peers below v1.19.0 and when no `file.v4` route is available |
 | `file-transfer-v2.md` | File transfer (deprecated, used for peers below v1.15.0) |
 | `file-transfer-v1.md` | File transfer (deprecated) |
 | `music.md` | Lyrics sync |

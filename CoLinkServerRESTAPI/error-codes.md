@@ -12,6 +12,7 @@ Code `0` = success. Positive codes are allocated to global categories or modules
 | `4xxx` | Reserved for global request parsing and parameter-validation errors |
 | `5xxx` | Update module |
 | `6xxx` | Notes module |
+| `7xxx` | Tunnel module |
 
 Future modules MUST use an unallocated range and MUST NOT define module errors in the reserved `3xxx` or `4xxx` ranges.
 
@@ -57,10 +58,13 @@ The Push API uses Bark-specific HTTP status rules. Its response body retains the
 | 2003 | invalid key | 400 | Public key format is invalid | [register device](devices/register.md), [rotate-key](devices/rotate-key.md) |
 | 2004 | device id conflict | 400 | The submitted deviceId already exists | [register device](devices/register.md) |
 | 2005 | invalid device id | 400 | The submitted `deviceId` is not a UUID v4 | [register device](devices/register.md) |
-| 2010 | device not found | 404; Push: 400 | Device does not exist or does not belong to this account | [delete device](devices/delete.md), [update device](devices/update.md), [rotate-key](devices/rotate-key.md), [ws/ticket](websocket/ticket.md), [push](push/README.md) |
+| 2010 | device not found | 404; Push: 400 | Device does not exist or does not belong to this account | [delete device](devices/delete.md), [update device](devices/update.md), [rotate-key](devices/rotate-key.md), [ws/ticket](websocket/ticket.md), [push](push/README.md), [allocate tunnel](tunnel/allocate.md), [obtain tunnel ticket](tunnel/tickets.md) |
 | 2011 | device offline | Push: 500 | Device exists but has no active WebSocket connection | [push](push/README.md) |
 | 2012 | push not supported | Push: 500 | Device is online but does not support Cloud WebSocket Protocol 1.1.0 Push capability | [push](push/README.md), [websocket/v1](websocket/v1.md) |
 | 2013 | push timeout | Push: 500 | Push was delivered to the WebSocket but no ACK received within 10 seconds | [push](push/README.md) |
+| 2020 | invalid device signature | 400 | The device signature headers are missing or malformed, the signature does not verify, or the nonce was already used | [device signature](device-signature.md) and every endpoint that requires it |
+| 2021 | device key out of sync | 409 | `CoLink-Key-Id` does not match the public key registered for the device | [device signature](device-signature.md) and every endpoint that requires it |
+| 2022 | request timestamp out of range | 400 | `CoLink-Timestamp` is more than 300 seconds away from the server's time. `data` is `{ "serverTimeMs": <number> }` | [device signature](device-signature.md) and every endpoint that requires it |
 
 ## Update (5xxx)
 
@@ -86,3 +90,18 @@ The Push API uses Bark-specific HTTP status rules. Its response body retains the
 | 6010 | attachment checksum mismatch | 422 | Uploaded content SHA-256 does not match the `sha256` in the request | [upload attachment](notes/attachments/upload.md) |
 | 6011 | attachment ID unavailable | 409 | The submitted `attachmentId` is already reserved by an active attachment or tombstone in this account | [upload attachment](notes/attachments/upload.md) |
 | 6012 | note ID unavailable | 409 | The submitted `noteId` is already reserved by an active note or tombstone in this account | [create-note](notes/notes-and-tags/create-note.md) |
+
+## Tunnel (7xxx)
+
+Tunnel endpoints also use the global codes `4001 invalid request body` and `3001 rate limited`, and the device code `2010 device not found`.
+
+| Code | Message | HTTP Status | Description | Used By |
+|------|---------|-------------|-------------|---------|
+| 7001 | tunnel unavailable | 503 | Tunnels are disabled or no tunnel node is available | [allocate tunnel](tunnel/allocate.md) |
+| 7003 | invalid peer | 400 | `peerDeviceId` equals `deviceId` | [allocate tunnel](tunnel/allocate.md) |
+| 7004 | tunnel not found | 404 | The tunnel does not exist, belongs to another account, or does not list the calling device | [obtain tunnel ticket](tunnel/tickets.md), [cancel tunnel](tunnel/cancel.md) |
+| 7005 | ticket exchange closed | 410 | The tunnel's ticket exchange deadline has passed, or the tunnel was cancelled; a new tunnel is needed | [obtain tunnel ticket](tunnel/tickets.md), [allocate tunnel](tunnel/allocate.md) (retry) |
+| 7006 | tunnel node unavailable | 503 | The tunnel's node instance is no longer available (for example, it restarted); a new tunnel is needed | [obtain tunnel ticket](tunnel/tickets.md), [allocate tunnel](tunnel/allocate.md) (retry) |
+| 7007 | tunnel quota exceeded | 429 | The account's tunnel quota is temporarily exceeded | [allocate tunnel](tunnel/allocate.md) |
+| 7008 | request id conflict | 409 | The allocation `requestId` was already used with different fields | [allocate tunnel](tunnel/allocate.md) |
+| 7009 | tunnel already paired | 409 | The tunnel is paired and can no longer be cancelled | [cancel tunnel](tunnel/cancel.md) |

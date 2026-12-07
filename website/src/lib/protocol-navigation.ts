@@ -67,6 +67,10 @@ export const protocolNavigation: NavigationMeta[] = [
     path: 'CoLinkServerRESTAPI/push/meta.json',
     data: { title: 'Push Notification', pagesIndex: 'README' },
   },
+  {
+    path: 'CoLinkServerRESTAPI/tunnel/meta.json',
+    data: { title: 'Tunnels', pagesIndex: 'README' },
+  },
   { path: 'CoLinkServerRESTAPI/update/meta.json', data: { title: 'Updates' } },
   { path: 'CoLinkServerRESTAPI/websocket/meta.json', data: { title: 'Cloud WebSocket' } },
 ];

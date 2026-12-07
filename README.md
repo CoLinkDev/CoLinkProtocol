@@ -2,7 +2,7 @@
 
 ## Organization
 
-- [`CoLinkServerRESTAPI`](CoLinkServerRESTAPI/) — HTTP and WebSocket protocols between devices and the cloud server.
+- [`CoLinkServerRESTAPI`](CoLinkServerRESTAPI/) — HTTP and WebSocket protocols between devices and the cloud server, including [tunnels](CoLinkServerRESTAPI/tunnel/) for bulk device-to-device byte streams.
 - [`CoLinkP2P`](CoLinkP2P/) — Device-to-device discovery, authentication, pairing, connection and transport protocols.
 - [`CoLinkBusiness`](CoLinkBusiness/) — Transport-agnostic application-level messages.
 - [`CoLinkURLScheme`](CoLinkURLScheme/) — The `colink://` URL scheme used to trigger actions in CoLink applications (deeplinks, pairing URLs).
@@ -34,8 +34,19 @@ Each device generates a local identity on first launch. A device identity consis
 ## Design Principles
 
 - Server protocol: HTTP REST + WebSocket, handles account system, account-scoped cloud data, and message relay
+- The Cloud WebSocket is primarily the control plane (signaling, presence, and lightweight business messages). Features that support tunnels send remote bulk traffic through tunnel nodes; relay data modes defined by existing Business Protocol documents (for example, `file.v3` and `camera.v2`) remain valid
 - P2P protocol: peer discovery + WebSocket direct connection, handles device pairing
 - Business protocol: unified message format, transport-agnostic (works over both server relay and P2P direct connections)
+
+## Design Cleanliness and Coupling
+
+Protocol designs MUST be clean and loosely coupled. Before adding a field, message, endpoint, or cross-reference, check:
+- **Layering.** Infrastructure layers (Server REST API, tunnels, Cloud WebSocket, P2P transport) MUST NOT know business protocol names, versions, or semantics. A lower layer MUST NOT need to change when a business protocol is added or upgraded. Lower layers do not validate, allowlist, or branch on business identifiers.
+- **Ownership.** Every concept has exactly one defining document. Other documents link to it and MUST NOT restate or redefine it. Behavior that several features need (for example, reliable delivery or the HTTPS data endpoint on the P2P service port) belongs in a shared document, not inside one feature that others then depend on.
+- **Dependency direction.** Business protocols may depend on infrastructure, never the reverse. Protocol requirements MUST be defined in protocol documents, not only in `ImplementGuide`; linking to `ImplementGuide` for decisions that the protocol deliberately leaves to implementations is allowed. A newer protocol version SHOULD NOT depend on details defined only in an older version that may later be deprecated.
+- **Minimal surface.** Do not add a field "for later", for metering, or for diagnostics unless a current requirement needs it. Every required field is a permanent compatibility commitment.
+- **Capability versus state.** Discovery and capability results describe what is supported or enabled, not transient state (quotas, load). Transient conditions are reported where the operation fails.
+- **Self-check.** For each change, ask: if a new business protocol used this, or this business protocol released v(n+1), what else would have to change? If the answer includes the server, a lower layer, or an unrelated feature, redesign.
 
 ## Versioning
 

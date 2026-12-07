@@ -1,5 +1,7 @@
 # File Transfer v3
 
+> When the effective Business Protocol Version is 1.19.0 or later and a route is available, senders use [File Transfer v4](file-transfer-v4.md) instead. This document remains normative for peers below 1.19.0 and for single files that `file.v4` cannot transfer; see [File Transfer v4 Version Selection](file-transfer-v4.md#version-selection).
+
 Transfer a single file between devices using control/data plane separation with HTTP-based LAN data transfer.
 
 ## Message Type

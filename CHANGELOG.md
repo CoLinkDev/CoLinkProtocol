@@ -73,6 +73,15 @@
 
 ## Business Protocol
 
+### v1.13.0 — 2026-08-13
+
+- **Remote Filesystem Upload (`CoLinkBusiness/filesystem.md`)**
+  - **New messages:** Adds `fs.v1.upload` and `fs.v1.upload-ready` for one-file uploads to an absolute remote destination path. The request identifies the destination; the ready response creates a one-time pending upload authorization.
+  - **Transfer integration:** After `upload-ready`, the uploader sends the existing `file.v2.offer` with its outer-envelope `correlationId` set to the upload request ID. The host automatically accepts only an offer from the requesting device that matches the unexpired authorization and passes normal `file.v2` validation. Every other offer remains a normal unsolicited file transfer.
+  - **Atomic destination commit:** The authorized path, not `file.v2.offer.fileName`, exclusively determines the destination. The host writes to a temporary file and atomically commits it without replacement only after checksum verification, revalidating the resolved destination and local write policy before writing and committing.
+  - **Request timeout:** The uploader waits at most 60 seconds for a correlated `upload-ready`; a correlated filesystem error fails immediately, while no response or a late ready fails the request without sending an offer.
+  - **Compatibility:** Remote upload requires Business Protocol Version ≥ 1.13.0. Peers below it retain filesystem browsing and download behavior but MUST NOT be sent `fs.v1.upload`; older hosts silently ignore the unknown upload messages.
+
 ### v1.12.1 — 2026-08-01
 
 - **Delayed Power Action Scope Clarification (`CoLinkBusiness/system-control.md`)**

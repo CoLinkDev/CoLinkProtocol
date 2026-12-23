@@ -15,6 +15,12 @@ IMPORTANT RULES:
 
 ## Server Protocol
 
+### 2026-12-23
+
+- **Update check (`CoLinkServerRESTAPI/update/check.md`)**
+  - Adds `releases` to the response: the versions newer than the client's `version` up to and including `latest`, newest first, at most 20, each with `version`, `releaseNotes`, and `publishedAt`. Clients can show the notes of every version they skip.
+- **Compatibility:** Additive. Older clients ignore the field; clients treat a missing field as a list containing only `latest`. No P2P, Business, or Cloud WebSocket protocol version changes.
+
 ### 2026-11-30
 
 - **HTTP API versioning (`CoLinkServerRESTAPI/README.md`)**
